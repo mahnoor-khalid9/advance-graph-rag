@@ -1,0 +1,11 @@
+# Ignore local virtual environments (common names)
+.nev
+.venv/
+venv/
+
+# Python cache and artifacts
+__pycache__/
+*.pyc
+
+# Data indexes and uploads (optional, uncomment if you want to ignore them)
+# data/uploads/
