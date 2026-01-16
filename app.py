@@ -201,7 +201,7 @@ def main():
             outputs=[out_answer, out_sources],
         )
 
-    demo.launch()
+    demo.launch(share=True)
 
 if __name__ == "__main__":
     main()
