@@ -2,12 +2,12 @@ import subprocess
 import re
 import html
 import os
-from typing import List
 import logging
-
 import torch
+from typing import List
 from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
 from transformers.utils import logging as tf_logging
+from huggingface_hub import InferenceClient
 
 # Optional HF Inference API client
 try:
@@ -15,14 +15,6 @@ try:
     _HF_INFERENCE_AVAILABLE = True
 except Exception:
     _HF_INFERENCE_AVAILABLE = False
-
-# Optional: enable 8-bit loading when bitsandbytes is installed
-try:
-    import bitsandbytes as bnb  # optional: enable 8-bit loads if available
-    _BNB_AVAILABLE = True
-except Exception:
-    _BNB_AVAILABLE = False
-
 
 def build_prompt(contexts: List[str], question: str) -> str:
     def clean_text(t: str) -> str:
@@ -59,152 +51,82 @@ def build_prompt(contexts: List[str], question: str) -> str:
 
 
 class HFGenerator:
-    def __init__(self, model_name: str = "mistralai/Mistral-7B-Instruct-v0.2"):
+    def __init__(self, model_name: str = "mistralai/Mistral-7B-Instruct-v0.2", use_api: bool = False):
+        self.use_api = use_api
+        self.model_name = model_name
         self.use_cuda = torch.cuda.is_available()
         self.device = torch.device("cuda" if self.use_cuda else "cpu")
+        
+        # 1. Token Retrieval
+        self.hf_token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_HUB_TOKEN")
 
-        tf_logging.set_verbosity_info()
-        logging.getLogger("transformers").setLevel(logging.INFO)
-
-        print(f"[LLM] torch.__version__={torch.__version__}")
-        print(f"[LLM] CUDA available: {self.use_cuda}")
-
-        if self.use_cuda:
-            try:
-                print(f"[LLM] CUDA device count: {torch.cuda.device_count()}")
-                for i in range(torch.cuda.device_count()):
-                    print(f"[LLM] device {i}: {torch.cuda.get_device_name(i)}")
-            except Exception:
-                pass
-
-        # Hugging Face token
-        hf_token = (
-            os.environ.get("HF_TOKEN")
-            or os.environ.get("HUGGINGFACE_HUB_TOKEN")
-            or os.environ.get("hf_token")
-        )
-
-        # -----------------------------
-        # Quantization: CUDA ONLY
-        # -----------------------------
-        bnb_config = None
-        if self.use_cuda:
-            try:
-                from transformers import BitsAndBytesConfig
-
-                bnb_config = BitsAndBytesConfig(
-                    load_in_4bit=True,
-                    bnb_4bit_quant_type="nf4",
-                    bnb_4bit_compute_dtype=torch.bfloat16,
-                    bnb_4bit_use_double_quant=True,
-                )
-                print("[LLM] 4-bit bitsandbytes quantization ENABLED")
-            except Exception as e:
-                print(f"[LLM] bitsandbytes unavailable, disabling quantization: {e}")
-                bnb_config = None
+        if self.use_api:
+            print(f"[LLM] Mode: API Inference ({model_name})")
+            self.client = InferenceClient(model=model_name, token=self.hf_token)
         else:
-            print("[LLM] Running on CPU, quantization DISABLED")
+            print(f"[LLM] Mode: Local Load | Device: {self.device}")
 
-        # -----------------------------
-        # Load tokenizer
-        # -----------------------------
-        print(f"[LLM] Loading tokenizer for {model_name} ...")
-        self.tokenizer = AutoTokenizer.from_pretrained(
-            model_name,
-            use_fast=True,
-            use_auth_token=hf_token if hf_token else None,
-        )
+            # 2. 4-Bit Quantization (Now enabled for CPU in 2026)
+            # Requires: bitsandbytes >= 0.45.0
+            bnb_config = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                # bfloat16 is much faster on modern CPUs (AVX-512)
+                bnb_4bit_compute_dtype=torch.bfloat16 if not self.use_cuda else torch.float16,
+                bnb_4bit_use_double_quant=True,
+            )
 
-        # -----------------------------
-        # Load model
-        # -----------------------------
-        model_kwargs = {
-            "use_auth_token": hf_token if hf_token else None,
-            "torch_dtype": torch.float16 if self.use_cuda else torch.float32,
-            "use_cache": True,
-        }
+            # 3. Tokenizer
+            self.tokenizer = AutoTokenizer.from_pretrained(model_name, token=self.hf_token)
+            if self.tokenizer.pad_token is None:
+                self.tokenizer.pad_token = self.tokenizer.eos_token
 
-        if self.use_cuda:
-            model_kwargs["device_map"] = "auto"
-            model_kwargs["attn_implementation"] = "sdpa"
+            # 4. Model Loading Logic
+            model_kwargs = {
+                "token": self.hf_token,
+                "quantization_config": bnb_config,
+                "trust_remote_code": True,
+                # CRITICAL: device_map must be set to handle quantized layers on CPU
+                "device_map": "auto" if self.use_cuda else "cpu", 
+            }
 
-        if bnb_config is not None:
-            model_kwargs["quantization_config"] = bnb_config
+            print(f"[LLM] Loading {model_name} in 4-bit on {self.device}...")
+            self.model = AutoModelForCausalLM.from_pretrained(model_name, **model_kwargs)
 
-        self.model = AutoModelForCausalLM.from_pretrained(
-            model_name,
-            **model_kwargs,
-        )
-
-        # Report device placement
-        if hasattr(self.model, "hf_device_map"):
-            print(f"[LLM] hf_device_map: {self.model.hf_device_map}")
-        else:
-            try:
-                print(f"[LLM] model device: {next(self.model.parameters()).device}")
-            except Exception:
-                pass
-
-        if not self.use_cuda:
-            self.model = self.model.to(self.device)
-
-        if self.tokenizer.pad_token is None:
-            self.tokenizer.pad_token = self.tokenizer.eos_token
-
-        self.max_pos = getattr(self.model.config, "max_position_embeddings", 2048)
-
+            self.max_pos = getattr(self.model.config, "max_position_embeddings", 2048)
 
     @torch.no_grad()
-    def generate(
-        self,
-        prompt: str,
-        max_new_tokens: int = 512,
-        deterministic: bool = True,
-        temperature: float = 0.7,
-        top_p: float = 0.9,
-    ) -> str:
-        # Tokenize
+    def generate(self, prompt: str, max_new_tokens: int = 512, temperature: float = 0.7) -> str:
+        if self.use_api:
+            return self.client.text_generation(
+                prompt, max_new_tokens=max_new_tokens, temperature=temperature, stop_sequences=["</s>"]
+            )
+        
+        # Local Inference Path
         inputs = self.tokenizer(
-            prompt,
-            return_tensors="pt",
-            truncation=True,
-            max_length=self.max_pos - max_new_tokens,
-            padding=False,
-        )
+            prompt, 
+            return_tensors="pt", 
+            truncation=True, 
+            max_length=self.max_pos - max_new_tokens
+        ).to(self.device)
 
-        # Move inputs to the model's device (handles sharded models)
-        try:
-            model_device = next(self.model.parameters()).device
-            inputs = {k: v.to(model_device) for k, v in inputs.items()}
-        except Exception:
-            inputs = {k: v.to(self.device) for k, v in inputs.items()}
+        # Use CPU autocast (bfloat16) for a 2x speedup on compatible processors
+        autocast_dtype = torch.float16 if self.use_cuda else torch.bfloat16
+        device_type = "cuda" if self.use_cuda else "cpu"
 
-        gen_kwargs = dict(
-            max_new_tokens=max_new_tokens,
-            do_sample=not deterministic,
-            temperature=None if deterministic else temperature,
-            top_p=None if deterministic else top_p,
-            pad_token_id=self.tokenizer.pad_token_id,
-            eos_token_id=self.tokenizer.eos_token_id,
-        )
-
-        # Mixed precision only on CUDA
-        if self.use_cuda:
-            with torch.autocast(device_type="cuda", dtype=torch.float16):
-                outputs = self.model.generate(**inputs, **gen_kwargs)
-        else:
-            outputs = self.model.generate(**inputs, **gen_kwargs)
-
-        # Decode
-        decoded = self.tokenizer.decode(
-            outputs[0],
-            skip_special_tokens=True,
-        )
-
-        # Return only the generated continuation
+        with torch.autocast(device_type=device_type, dtype=autocast_dtype):
+            outputs = self.model.generate(
+                **inputs,
+                max_new_tokens=max_new_tokens,
+                temperature=temperature,
+                do_sample=True,
+                pad_token_id=self.tokenizer.pad_token_id,
+                eos_token_id=self.tokenizer.eos_token_id,
+            )
+        
+        decoded = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
         return decoded[len(prompt):].strip()
-
-
+    
 
 def generate_with_ollama(model_name: str, prompt: str) -> str:
     try:

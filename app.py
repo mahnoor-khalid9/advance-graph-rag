@@ -1,21 +1,15 @@
 import os
 import shutil
-from datetime import datetime
 import gradio as gr
-from typing import List
 from pathlib import Path
-import numpy as np
 import subprocess
 import torch
 import logging
 import time
-from sentence_transformers import SentenceTransformer
 
-from src.context_retriever import retrieve_contexts
 from src.llm import generate_answer
 from src.serve_utils import answer
-from src.embeddings_utils import load_faiss_index
-from src.embeddings import append_file, upload_and_index_session
+from src.embeddings import upload_and_index_session
 
 DEFAULT_INDEX = "data/faiss.index"
 DEFAULT_META = "data/meta.pkl"

@@ -64,3 +64,4 @@ torch
 transformers
 accelerate
 einops
+bitsandbytes 
