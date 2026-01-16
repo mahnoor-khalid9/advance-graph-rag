@@ -39,7 +39,7 @@ python src/query.py --index data/faiss.index --meta data/meta.pkl --query "Expla
 4. Run the Gradio demo (optional):
 
 ```bash
-python src/serve_gradio.py
+python app.py
 ```
 
 Notes on models and Ollama
