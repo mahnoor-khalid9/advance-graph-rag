@@ -1,3 +1,15 @@
+---
+title: Advance MultiDoc RAG
+emoji: 📚
+colorFrom: gray
+colorTo: indigo
+sdk: gradio
+sdk_version: "4.44.0"
+python_version: "3.10"
+app_file: app.py
+pinned: false
+---
+
 # Advance RAG Architect
 
 This repository provides a minimal, runnable scaffold for a Retrieval-Augmented Generation (RAG) pipeline for general documents (PDFs, text, word, etc.).
