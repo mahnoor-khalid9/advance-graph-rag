@@ -1,5 +1,5 @@
 # Ignore local virtual environments (common names)
-.env
+src/.env
 .nev
 .venv/
 venv/
