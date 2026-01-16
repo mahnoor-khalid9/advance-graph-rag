@@ -41,19 +41,24 @@
 # # -------------------------------
 # gradio==4.44.1
 
+# --- COMPATIBILITY FIXES (Add these) ---
+pydantic<2.10
+pydantic-core<2.23.0
+fastapi<0.113.0
+typing-extensions>=4.10.0
 
+# --- YOUR EXISTING STACK ---
 gradio==4.44.1
-# Core RAG stack
 chromadb>=0.4.24
 sentence-transformers>=2.2.2
 faiss-cpu>=1.7.4
 nltk
-# Document loaders
 pypdf>=3.10.0
 python-docx>=0.8.11
 python-pptx>=0.6.21
 beautifulsoup4==4.12.2
-# Optimization
+
+# --- PYTORCH & MODELS ---
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch
 transformers
