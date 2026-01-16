@@ -11,11 +11,11 @@ import logging
 import time
 from sentence_transformers import SentenceTransformer
 
-from .context_retriever import retrieve_contexts
-from .llm import generate_answer
-from .serve_utils import answer
-from .embeddings_utils import load_faiss_index
-from .embeddings import append_file, upload_and_index_session
+from .src.context_retriever import retrieve_contexts
+from .src.llm import generate_answer
+from .src.serve_utils import answer
+from .src.embeddings_utils import load_faiss_index
+from .src.embeddings import append_file, upload_and_index_session
 
 
 DEFAULT_INDEX = "data/faiss.index"
