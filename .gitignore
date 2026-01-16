@@ -11,3 +11,15 @@ __pycache__/
 # Data indexes and uploads (optional, uncomment if you want to ignore them)
 # data/uploads/
 src/.env
+# User uploads / runtime artifacts
+data/
+**/*.pdf
+**/*.pptx
+**/*.docx
+
+# FAISS / vector store
+**/*.index
+**/*.pkl
+
+# Env
+.env
