@@ -7,7 +7,6 @@ import torch
 import logging
 import time
 
-from src.llm import generate_answer
 from src.serve_utils import answer
 from src.embeddings import upload_and_index_session
 

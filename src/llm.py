@@ -96,7 +96,7 @@ class HFGenerator:
             self.max_pos = getattr(self.model.config, "max_position_embeddings", 2048)
 
     @torch.no_grad()
-    def generate(self, prompt: str, max_new_tokens: int = 512, temperature: float = 0.7) -> str:
+    def generate(self, prompt: str, deterministic: bool = False, max_new_tokens: int = 512, temperature: float = 0.7) -> str:
         if self.use_api:
             return self.client.text_generation(
                 prompt, max_new_tokens=max_new_tokens, temperature=temperature, stop_sequences=["</s>"]
@@ -119,7 +119,7 @@ class HFGenerator:
                 **inputs,
                 max_new_tokens=max_new_tokens,
                 temperature=temperature,
-                do_sample=True,
+                do_sample=not deterministic,
                 pad_token_id=self.tokenizer.pad_token_id,
                 eos_token_id=self.tokenizer.eos_token_id,
             )

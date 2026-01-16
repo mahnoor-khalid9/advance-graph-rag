@@ -13,7 +13,8 @@ DEFAULT_META = "data/meta.pkl"
 
 def answer(query: str, backend: str = "hf", model_name: str = "mistralai/Mistral-7B-Instruct-v0.2"):
     """Serve helper: retrieve contexts, call generator, and format sources."""
-    use_hf_api = False
+    use_hf_api = True 
+    # if backend == "hf" else False
     t_start_total = time.time()
 
     t0 = time.time()
