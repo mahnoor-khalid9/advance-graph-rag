@@ -17,22 +17,11 @@ from src.serve_utils import answer
 from src.embeddings_utils import load_faiss_index
 from src.embeddings import append_file, upload_and_index_session
 
-
 DEFAULT_INDEX = "data/faiss.index"
 DEFAULT_META = "data/meta.pkl"
 
 
 def main():
-    import os
-    import time
-    import shutil
-    import logging
-    import subprocess
-    from pathlib import Path
-
-    import torch
-    import gradio as gr
-
     # -----------------------------
     # Logging & CUDA diagnostics
     # -----------------------------
