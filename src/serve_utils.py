@@ -11,8 +11,9 @@ DEFAULT_INDEX = "data/faiss.index"
 DEFAULT_META = "data/meta.pkl"
 
 
-def answer(query: str, backend: str = "hf", model_name: str = "mistralai/Mistral-7B-Instruct-v0.2", use_hf_api: bool = False):
+def answer(query: str, backend: str = "hf", model_name: str = "mistralai/Mistral-7B-Instruct-v0.2"):
     """Serve helper: retrieve contexts, call generator, and format sources."""
+    use_hf_api = False
     t_start_total = time.time()
 
     t0 = time.time()

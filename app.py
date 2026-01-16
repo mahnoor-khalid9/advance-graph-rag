@@ -138,7 +138,7 @@ def main():
         def handle_upload(
             files,
             paste_text_val,
-            model_name: str = "nomic-ai/nomic-embed-text-v1",
+            embed_model: str = "nomic-ai/nomic-embed-text-v1",
             max_tokens: int = 300,
             overlap_sentences: int = 2,
         ):
@@ -174,7 +174,7 @@ def main():
 
             summary = upload_and_index_session(
                 saved_paths,
-                model_name=model_name,
+                model_name=embed_model,
                 max_tokens=max_tokens,
                 overlap_sentences=overlap_sentences,
             )
