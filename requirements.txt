@@ -47,6 +47,7 @@ gradio==4.44.1
 chromadb>=0.4.24
 sentence-transformers>=2.2.2
 faiss-cpu>=1.7.4
+nltk
 # Document loaders
 pypdf>=3.10.0
 python-docx>=0.8.11
