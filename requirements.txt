@@ -1,42 +1,60 @@
-# -------------------------------
-# Index configuration (MUST be first)
-# -------------------------------
---index-url https://download.pytorch.org/whl/cu118
---extra-index-url https://pypi.org/simple
+# # -------------------------------
+# # Index configuration (MUST be first)
+# # -------------------------------
+# --index-url https://download.pytorch.org/whl/cu118
+# --extra-index-url https://pypi.org/simple
 
-# -------------------------------
-# Vector DB & RAG
-# -------------------------------
+# # -------------------------------
+# # Vector DB & RAG
+# # -------------------------------
+# chromadb>=0.4.24
+# sentence-transformers>=2.2.2
+# faiss-cpu>=1.7.4
+
+# # -------------------------------
+# # Data & Parsing
+# # -------------------------------
+# pypdf>=3.10.0
+# python-docx>=0.8.11
+# python-pptx>=0.6.21
+# beautifulsoup4==4.12.2
+# requests>=2.31.0
+# tqdm>=4.65.0
+# numpy>=1.24.0
+# nltk>=3.8
+
+# # -------------------------------
+# # LLM / Transformers
+# # -------------------------------
+# torch>=2.0.0
+# torchvision
+# torchaudio
+# transformers
+# accelerate>=0.26.0
+# huggingface-hub
+# sentencepiece>=0.1.98
+# einops>=0.7.0
+# bitsandbytes
+
+# # -------------------------------
+# # UI
+# # -------------------------------
+# gradio==4.44.1
+
+
+gradio==4.44.1
+# Core RAG stack
 chromadb>=0.4.24
 sentence-transformers>=2.2.2
 faiss-cpu>=1.7.4
-
-# -------------------------------
-# Data & Parsing
-# -------------------------------
+# Document loaders
 pypdf>=3.10.0
 python-docx>=0.8.11
 python-pptx>=0.6.21
 beautifulsoup4==4.12.2
-requests>=2.31.0
-tqdm>=4.65.0
-numpy>=1.24.0
-nltk>=3.8
-
-# -------------------------------
-# LLM / Transformers
-# -------------------------------
-torch>=2.0.0
-torchvision
-torchaudio
+# Optimization
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
 transformers
-accelerate>=0.26.0
-huggingface-hub
-sentencepiece>=0.1.98
-einops>=0.7.0
-bitsandbytes
-
-# -------------------------------
-# UI
-# -------------------------------
-gradio==4.44.1
+accelerate
+einops
