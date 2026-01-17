@@ -20,7 +20,6 @@ def main():
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 
     with gr.Blocks(title="Graph-Vector RAG Architect", theme=gr.themes.Soft()) as demo:
-        gr.Markdown("# 🏗️ Hybrid Graph-Vector RAG Architect")
         gr.Markdown("""
             # 🏗️ Hybrid Graph-Vector RAG Architect
             **Your Source-Grounded Research Partner.** *Inspired by NotebookLM, built for technical depth.*
