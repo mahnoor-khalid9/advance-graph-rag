@@ -1,4 +1,17 @@
-# 🗺️ ContextMap
+---
+title:  🏗️ ContextMap: A Hybrid Graph-Vector RAG Architect
+emoji: 📚
+colorFrom: blue
+colorTo: green
+sdk: gradio
+sdk_version: 4.44.1
+python_version: '3.10'
+app_file: app.py
+pinned: false
+---
+
+
+# 🏗️ ContextMap: A Hybrid Graph-Vector RAG Architect
 
 **Hierarchical Graph-Vector RAG**
 *An experimental research synthesis engine for mapping latent connections in large document corpora*
