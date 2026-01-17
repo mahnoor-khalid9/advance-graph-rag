@@ -3,8 +3,10 @@ import os
 import tempfile
 import logging
 import requests
-from bs4 import BeautifulSoup, SoupStrainer
+import nltk
+nltk.download('punkt_tab')
 from nltk.tokenize import sent_tokenize
+from bs4 import BeautifulSoup, SoupStrainer
 from typing import List, Tuple, Dict, Optional
 from docx import Document
 from pptx import Presentation
