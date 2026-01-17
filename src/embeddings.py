@@ -3,6 +3,7 @@ import shutil
 import torch
 import numpy as np
 import faiss
+import logging
 from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Optional, Tuple
@@ -139,9 +140,12 @@ def append_file(file_path: str, model_name: str, index_path: str, meta_path: str
             metas.append({"source": str(p), "page": page_num, "chunk_id": i, "text": c})
             chunks.append(c)
 
+    logging.info(f"Indexing {len(chunks)} chunks and metadata {len(metas)}.")
     embeddings = EmbeddingManager.embed(chunks, model_name)
     add_embeddings_to_index(index_path, embeddings)
     append_metadata(meta_path, metas)
+
+    logging.info(f"Appended file {file_path} to index and metadata.")
     return {"indexed_chunks": len(chunks)}
 
 def upload_and_index_session(file_paths: list, model_name: str = "nomic-ai/nomic-embed-text-v1",  max_tokens: int = 400, overlap_sentences: int = 2,):
@@ -157,8 +161,8 @@ def upload_and_index_session(file_paths: list, model_name: str = "nomic-ai/nomic
         res = append_file(str(dest), model_name, idx_path, meta_path, force=True, max_tokens=max_tokens, overlap_sentences=overlap_sentences)
         total += res.get("indexed_chunks", 0)
 
-    print (f"Session created at {upload_root}. Total chunks: {total}")
-    return str(upload_root)
+    logging.info(f"Session created at {upload_root}. Total chunks: {total}")
+    return str(upload_root), total
 
 if __name__ == "__main__":
     # Add your argparse logic here if needed

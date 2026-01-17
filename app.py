@@ -98,7 +98,7 @@ def main():
 
             try:
                 # 1. Standard Vector Indexing
-                session_folder_str = upload_and_index_session(
+                session_folder_str, total_chunks = upload_and_index_session(
                     saved_paths, 
                     model_name=emb_model_val, 
                     max_tokens=tokens, 
@@ -106,7 +106,9 @@ def main():
                 )
                 
                 session_path = Path(session_folder_str)
-                
+
+                yield f"📦 Phase 1 Complete: Created {total_chunks} semantic chunks."
+
                 # 2. Graph Initialization
                 gm = HierarchicalGraphManager(storage_path=session_path / "graph_data.pkl")
                 
@@ -123,10 +125,12 @@ def main():
                 def summarizer(prompt):
                     return generate_answer(prompt, [""], backend=llm_backend, model_name=llm_model_val, use_hf_api=use_hf_api)
                 gm.build_hierarchy(llm_summarizer_callback=summarizer)
+
+                yield  "⏳Finalizing and saving graph..."
                 gm.save() # Persists everything to graph_data.pkl
                 
 
-                yield f"✅ Success! Session {session_path.name} is fully indexed (Vector + Graph)."
+                yield f"✅ Success! Session {session_path.name} is fully indexed (Vector + Graph).\nCreated {total_chunks} semantic chunks."
                 
             except Exception as e:
                 logging.exception("Ingestion failed")

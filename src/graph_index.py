@@ -6,7 +6,7 @@ from pathlib import Path
 import logging
 import numpy as np
 import faiss 
-
+from .embeddings_utils import load_metadata
 class HierarchicalGraphManager:
     def __init__(self, storage_path: str = "data/uploads/graph_data.pkl"):
         self.storage_path = Path(storage_path)
@@ -20,7 +20,7 @@ class HierarchicalGraphManager:
         Builds a semantic proximity graph by extracting vectors from FAISS.
         No LLM is used for the graph construction phase.
         """
-        logging.info(f"🕸️ Building Semantic Graph from: {idx_path.name}")
+        logging.info(f"🕸️ Building Semantic Graph from: {meta_path}, {idx_path.name}")
         
         try:
             # 1. Load FAISS index
@@ -42,14 +42,19 @@ class HierarchicalGraphManager:
                 return
             
             # 3. Load Metadata (Chunks)
-            with open(meta_path, 'rb') as f:
-                metadata = pickle.load(f)
-            
+            metadata = load_metadata(meta_path)
+ 
+            if n_total != len(metadata):
+                logging.warning(f"⚠️ Data Mismatch: FAISS index has {n_total} items, "
+                                f"but Metadata has {len(metadata)}. Processing first {n_total}.")
+                metadata = metadata[:n_total]
+
             # 4. Semantic Similarity Matrix
             # Using CPU-efficient dot product on normalized vectors
             faiss.normalize_L2(embeddings)
             sim_matrix = np.dot(embeddings, embeddings.T)
-            
+            logging.info(f"Computed similarity matrix of shape {sim_matrix.shape}")
+
             # 5. Build Relationships based on Semantic Threshold
             triples = []
             for i in range(n_total):

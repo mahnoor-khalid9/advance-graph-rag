@@ -70,15 +70,36 @@ def add_embeddings_to_index(index_path: str, embeddings: np.ndarray):
 
     faiss.write_index(idx, index_path)
 
-def append_metadata(meta_path: str, new_meta: list):
+
+def append_metadata(meta_path: str, new_meta: list) -> int:
     """
     Efficiently appends to a pickle file using 'ab' (append binary) mode.
     This avoids loading the entire existing metadata list into memory.
+    And returns the TOTAL count of chunks in the file.
     """
     os.makedirs(os.path.dirname(meta_path), exist_ok=True)
+    
+    # 1. Perform the append
     with open(meta_path, "ab") as f:
-        # Pickle can store multiple objects in one file; load_metadata handles this.
         pickle.dump(new_meta, f, protocol=pickle.HIGHEST_PROTOCOL)
+    
+    # 2. Calculate the total size by reading the "stacked" objects
+    total_count = 0
+    try:
+        with open(meta_path, "rb") as f:
+            while True:
+                try:
+                    data = pickle.load(f)
+                    # If data is a list, add its length; if it's a single dict, add 1
+                    total_count += len(data) if isinstance(data, list) else 1
+                except EOFError:
+                    break
+    except Exception as e:
+        logging.error(f"Error calculating metadata size: {e}")
+        
+    logging.info(f"Total metadata chunks after append: {total_count}")
+    return total_count
+
 
 def load_metadata(path: str) -> list:
     """Loads all objects from an appended pickle file into a single flat list."""
@@ -92,6 +113,7 @@ def load_metadata(path: str) -> list:
             except EOFError:
                 break
     return all_data
+
 
 def compute_embeddings(
     texts: List[str], 
