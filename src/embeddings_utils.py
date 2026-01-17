@@ -2,128 +2,137 @@ import os
 import pickle
 import faiss
 import numpy as np
-from typing import List
+from typing import List, Optional
+import logging
+import torch
+from sentence_transformers import SentenceTransformer
+from transformers import AutoTokenizer, AutoModel
 
-# optional heavy imports for embedding computation
-try:
-    from sentence_transformers import SentenceTransformer
-    from transformers import AutoTokenizer, AutoModel
-    import torch
-except Exception:
-    SentenceTransformer = None
-    AutoTokenizer = None
-    AutoModel = None
-    torch = None
-
-
-def save_faiss_index(index: faiss.Index, path: str):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    faiss.write_index(index, path)
+def load_faiss_index(index_path: str):
+    """
+    Loads a binary FAISS index from disk.
+    """
+    if not os.path.exists(index_path):
+        raise FileNotFoundError(f"FAISS index not found at {index_path}")
+    return faiss.read_index(index_path)
 
 
-def load_faiss_index(path: str) -> faiss.Index:
-    return faiss.read_index(path)
+def normalize_embeddings(embeddings: np.ndarray) -> np.ndarray:
+    """
+    Applies L2 normalization to embeddings. 
+    This converts Euclidean distance search into Cosine Similarity search.
+    """
+    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+    return embeddings / norms
 
+def save_faiss_index(index: faiss.Index, index_path: str):
+    """
+    Saves the FAISS binary index to disk.
+    """
+    try:
+        os.makedirs(os.path.dirname(index_path), exist_ok=True)
+        faiss.write_index(index, index_path)
+        logging.info(f"Successfully saved FAISS index to {index_path}")
+    except Exception as e:
+        logging.error(f"Failed to save FAISS index: {e}")
+        raise
 
-def index_exists(path: str) -> bool:
-    return os.path.exists(path)
+def save_metadata(metadata: list, meta_path: str):
+    """
+    Saves the document metadata list using pickle.
+    """
+    try:
+        os.makedirs(os.path.dirname(meta_path), exist_ok=True)
+        with open(meta_path, 'wb') as f:
+            pickle.dump(metadata, f)
+        logging.info(f"Successfully saved metadata to {meta_path}")
+    except Exception as e:
+        logging.error(f"Failed to save metadata: {e}")
+        raise
 
 
 def add_embeddings_to_index(index_path: str, embeddings: np.ndarray):
-    """Load existing index at index_path (if present) and add embeddings; otherwise create and save a new index."""
+    """Optimized FAISS management with unit normalization for Cosine Similarity."""
     embeddings = embeddings.astype('float32')
+    # 1. Always normalize for 'Inner Product' to simulate Cosine Similarity
+    faiss.normalize_L2(embeddings)
     dim = embeddings.shape[1]
-    if index_exists(index_path):
-        idx = load_faiss_index(index_path)
-        # basic check: if index ntotal is 0, ok; else ensure dim matches
-        try:
-            existing_d = idx.d
-        except Exception:
-            # fallback: assume compatible
-            existing_d = dim
-        if existing_d != dim:
-            raise ValueError(f"Embedding dimension mismatch: index dim={existing_d} vs embeddings dim={dim}")
+
+    if os.path.exists(index_path):
+        idx = faiss.read_index(index_path)
+        if idx.d != dim:
+            raise ValueError(f"Dimension mismatch: Index {idx.d} vs New {dim}")
         idx.add(embeddings)
     else:
+        # 2. Use IndexFlatIP (Inner Product) + Normalization = Cosine Similarity
         idx = faiss.IndexFlatIP(dim)
         idx.add(embeddings)
 
-    save_faiss_index(idx, index_path)
-
+    faiss.write_index(idx, index_path)
 
 def append_metadata(meta_path: str, new_meta: list):
-    if os.path.exists(meta_path):
-        try:
-            existing = load_metadata(meta_path)
-        except Exception:
-            existing = []
-    else:
-        existing = []
-    existing.extend(new_meta)
-    save_metadata(existing, meta_path)
-
-
-def save_metadata(meta: list, path: str):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "wb") as f:
-        pickle.dump(meta, f)
-
+    """
+    Efficiently appends to a pickle file using 'ab' (append binary) mode.
+    This avoids loading the entire existing metadata list into memory.
+    """
+    os.makedirs(os.path.dirname(meta_path), exist_ok=True)
+    with open(meta_path, "ab") as f:
+        # Pickle can store multiple objects in one file; load_metadata handles this.
+        pickle.dump(new_meta, f, protocol=pickle.HIGHEST_PROTOCOL)
 
 def load_metadata(path: str) -> list:
+    """Loads all objects from an appended pickle file into a single flat list."""
+    all_data = []
+    if not os.path.exists(path):
+        return []
     with open(path, "rb") as f:
-        return pickle.load(f)
+        while True:
+            try:
+                all_data.extend(pickle.load(f))
+            except EOFError:
+                break
+    return all_data
 
-
-def normalize_embeddings(vectors: np.ndarray) -> np.ndarray:
-    # normalize to unit length for cosine similarity using inner product
-    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
-    norms[norms == 0.0] = 1.0
-    return vectors / norms
-
-
-def compute_embeddings(texts: List[str], model_name: str = "nomic-ai/nomic-embed-text-v1", batch_size: int = 32) -> np.ndarray:
-    """Compute embeddings for a list of texts.
-    Tries `sentence-transformers` first, then falls back to HF AutoModel mean pooling.
-    Returns a float32 numpy array.
-    """
-    if len(texts) == 0:
+def compute_embeddings(
+    texts: List[str], 
+    model_name: str = "nomic-ai/nomic-embed-text-v1", 
+    batch_size: int = 32
+) -> np.ndarray:
+    if not texts:
         return np.zeros((0, 0), dtype='float32')
 
-    # SentenceTransformer path
+    # Path 1: SentenceTransformer (highly optimized)
     if SentenceTransformer is not None:
         try:
-            model = SentenceTransformer(model_name)
-            emb = model.encode(texts, convert_to_numpy=True, show_progress_bar=False)
-            return emb.astype('float32')
+            # use device_map or cuda if available
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+            model = SentenceTransformer(model_name, device=device)
+            # ST handles batching and progress internally
+            return model.encode(texts, batch_size=batch_size, show_progress_bar=False).astype('float32')
         except Exception:
             pass
 
-    # Fallback to HF AutoModel mean pooling
-    if AutoTokenizer is None or AutoModel is None or torch is None:
-        raise RuntimeError("No suitable embedding backend available. Install 'sentence-transformers' or 'transformers' + 'torch'.")
+    # Path 2: HF Fallback with 'device_map' for memory safety
+    if not all([AutoTokenizer, AutoModel, torch]):
+        raise RuntimeError("Missing dependencies: torch, transformers")
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    try:
-        tokenizer = AutoTokenizer.from_pretrained(model_name, use_fast=True)
-        model_hf = AutoModel.from_pretrained(model_name).to(device)
-    except Exception:
-        tokenizer = AutoTokenizer.from_pretrained(model_name, use_fast=True)
-        model_hf = AutoModel.from_pretrained(model_name, trust_remote_code=True).to(device)
+    # Use 'auto' to shard large models across GPU/CPU automatically
+    tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
+    model_hf = AutoModel.from_pretrained(model_name, trust_remote_code=True, device_map="auto")
 
     all_emb = []
     for i in range(0, len(texts), batch_size):
         batch = texts[i : i + batch_size]
-        toks = tokenizer(batch, return_tensors="pt", padding=True, truncation=True)
-        input_ids = toks["input_ids"].to(device)
-        attention_mask = toks["attention_mask"].to(device)
+        toks = tokenizer(batch, return_tensors="pt", padding=True, truncation=True).to(model_hf.device)
+        
         with torch.no_grad():
-            out = model_hf(input_ids=input_ids, attention_mask=attention_mask)
-            last = out.last_hidden_state
-            mask = attention_mask.unsqueeze(-1).expand(last.size()).float()
-            summed = (last * mask).sum(1)
-            counts = mask.sum(1)
-            mean_pooled = summed / torch.clamp(counts, min=1e-9)
-            emb_batch = mean_pooled.cpu().numpy()
+            out = model_hf(**toks)
+            # Faster Mean Pooling using built-in torch ops
+            mask = toks["attention_mask"].unsqueeze(-1).expand(out.last_hidden_state.size()).float()
+            summed = torch.sum(out.last_hidden_state * mask, 1)
+            counts = torch.clamp(mask.sum(1), min=1e-9)
+            emb_batch = (summed / counts).cpu().numpy()
             all_emb.append(emb_batch.astype('float32'))
 
     return np.vstack(all_emb)
+

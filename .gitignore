@@ -12,7 +12,6 @@ __pycache__/
 # data/uploads/
 src/.env
 # User uploads / runtime artifacts
-data/
 **/*.pdf
 **/*.pptx
 **/*.docx

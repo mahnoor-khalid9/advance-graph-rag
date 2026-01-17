@@ -1,200 +1,149 @@
 import os
+import time
 import shutil
+import logging
 import gradio as gr
 from pathlib import Path
-import subprocess
-import torch
-import logging
-import time
 
+# Imports from your optimized src modules
 from src.serve_utils import answer
 from src.embeddings import upload_and_index_session
+# New Graph logic imports
+from src.graph_index import HierarchicalGraphManager
+from src.llm import generate_answer # Used for the summarization callback
 
-DEFAULT_INDEX = "data/faiss.index"
-DEFAULT_META = "data/meta.pkl"
-
-
+# Constants
+DEFAULT_MODEL = "mistralai/Mistral-7B-Instruct-v0.2"
+EMBED_MODEL = "nomic-ai/nomic-embed-text-v1"
+use_hf_api = True
 def main():
-    # -----------------------------
-    # Logging & CUDA diagnostics
-    # -----------------------------
-    logging.basicConfig(
-        level=logging.INFO,
-        format='[Serve] %(asctime)s %(levelname)s %(message)s'
-    )
-    logging.getLogger('transformers').setLevel(logging.WARNING)
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 
-    logging.info(f"torch.__version__={torch.__version__}")
-    logging.info(f"CUDA available: {torch.cuda.is_available()}")
+    with gr.Blocks(title="Graph-Vector RAG Architect", theme=gr.themes.Soft()) as demo:
+        gr.Markdown("# 🏗️ Hybrid Graph-Vector RAG Architect")
+        
+        # --- Sidebar / Settings ---
+        with gr.Accordion("⚙️ Pipeline & Model Settings", open=False):
+            with gr.Row():
+                backend = gr.Dropdown(choices=["huggingface", "ollama"], value="hf", label="LLM Backend")
+                llm_model = gr.Textbox(value=DEFAULT_MODEL, label="Generation Model")
+                emb_model = gr.Textbox(value=EMBED_MODEL, label="Embedding Model")
 
-    if torch.cuda.is_available():
-        try:
-            print(f"[Serve] CUDA device count: {torch.cuda.device_count()}")
-            for i in range(torch.cuda.device_count()):
-                try:
-                    print(f"[Serve] device {i}: {torch.cuda.get_device_name(i)}")
-                except Exception:
-                    pass
-
-            smi = subprocess.run(
-                [
-                    "nvidia-smi",
-                    "--query-gpu=name,memory.total,memory.free,utilization.gpu",
-                    "--format=csv,noheader,nounits",
-                ],
-                capture_output=True,
-                text=True,
-            )
-            print("[Serve] nvidia-smi:\n" + smi.stdout.strip())
-        except Exception as e:
-            print(f"[Serve] GPU info error: {e}")
-
-    # -----------------------------
-    # Gradio UI
-    # -----------------------------
-    with gr.Blocks() as demo:
-
-        # =====================================================
-        # TOP: TWO-COLUMN LAYOUT (CHAT + INGESTION)
-        # =====================================================
         with gr.Row():
-            # -------- LEFT COLUMN (CHAT / CONTROLS)
-            with gr.Column(scale=3, min_width=600, variant="panel"):
-                gr.Markdown("# Advanced RAG Architect")
-                gr.Markdown(
-                    "Powered by FAISS, SentenceTransformers and Hugging Face Inference API"
+            # --- Left: Chat Area ---
+            with gr.Column(scale=3):
+                chatbot = gr.Chatbot(label="Architect Chat", height=600, show_copy_button=True)
+                
+                def chat_wrapper(message, history, backend_val, model_val):
+                    """
+                    Calls the hybrid-optimized answer function.
+                    The 'answer' function now internally handles Hybrid Retrieval.
+                    """
+                    try:
+                        full_response, sources = answer(message, use_hf_api, backend_val, model_val)
+                        
+                        # Formatting output for better UI readability
+                        formatted_res = f"{full_response}\n\n---\n**Sources:**\n{sources}"
+                        return formatted_res
+                    except Exception as e:
+                        logging.error(f"Chat Error: {e}")
+                        return f"⚠️ An error occurred: {str(e)}"
+
+                gr.ChatInterface(
+                    fn=chat_wrapper,
+                    chatbot=chatbot,
+                    additional_inputs=[backend, llm_model],
+                    examples=[["Summarize the main themes of these documents."], ["What are the core entities mentioned?"]],
                 )
 
-                with gr.Row():
-                    backend = gr.Dropdown(
-                        choices=["hf", "ollama"],
-                        value="hf",
-                        label="Backend",
-                    )
-                    model_name = gr.Textbox(
-                        value="mistralai/Mistral-7B-Instruct-v0.2",
-                        label="Generation model",
-                    )
-
-                embed_model = gr.Textbox(
-                    value="nomic-ai/nomic-embed-text-v1",
-                    label="Embedding model",
-                )
-
-                default_use_hf_api = (
-                    os.environ.get("DEPLOYMENT_MODE", "local").lower() == "space"
-                    or os.environ.get("USE_HF_INFERENCE") == "1"
-                )
-
-                out_answer = gr.Textbox(label="Answer", lines=15)
-                out_sources = gr.Textbox(label="Source files (with pages)", lines=3)
-
-            # -------- RIGHT COLUMN (INGESTION)
-            with gr.Column(scale=1, min_width=300, variant="panel"):
-                gr.Markdown("### Ingestion Pipeline")
-
-                gr.Markdown("**Option A: Upload files**")
+            # --- Right: Ingestion Area ---
+            with gr.Column(scale=1, variant="panel"):
+                gr.Markdown("### 📥 Data Ingestion")
+                
                 uploader = gr.File(
-                    label="Upload files (PDF / TXT / PPTX / DOCX)",
+                    label="Upload Documents",
                     file_count="multiple",
+                    file_types=[".pdf", ".txt", ".pptx", ".docx", ".md"]
                 )
+                
+                paste_text = gr.Textbox(label="Paste Content", lines=5, placeholder="Enter text manually...")
+                
+                with gr.Row():
+                    max_tokens = gr.Slider(100, 1000, value=400, step=50, label="Chunk Size")
+                    overlap = gr.Slider(0, 5, value=2, step=1, label="Overlap (Sentences)")
 
-                gr.Markdown("**Option B: Paste text**")
-                paste_text = gr.Textbox(
-                    label="Paste article or notes here...",
-                    lines=8,
-                )
+                upload_btn = gr.Button("🚀 Process & Index", variant="primary")
+                status_msg = gr.Markdown("*System ready.*")
 
-                upload_btn = gr.Button("Ingest Data")
-                upload_status = gr.Textbox(label="Upload status", lines=4)
-
-        # =====================================================
-        # BOTTOM: FULL-WIDTH QUERY BAR
-        # =====================================================
-        gr.Markdown("---")
-
-        with gr.Row():
-            query_in = gr.Textbox(
-                placeholder="Ask a question about your documents…",
-                lines=1,
-                scale=10,
-                show_label=False,
-            )
-            ask_btn = gr.Button(
-                "Ask",
-                scale=1
-            )
-
-        # -----------------------------
-        # Upload handler
-        # -----------------------------
-        def handle_upload(
-            files,
-            paste_text_val,
-            embed_model: str = "nomic-ai/nomic-embed-text-v1",
-            max_tokens: int = 300,
-            overlap_sentences: int = 2,
-        ):
-            if not files and not paste_text_val:
-                return "No files or text provided."
-
-            staging = Path("data/_staging_uploads")
+        # --- Ingestion Handler ---
+        def handle_upload(files, text, emb_model_val, llm_backend, llm_model_val, tokens, over):
+            if not files and not text:
+                return "⚠️ Please provide files or text."
+            
+            yield "⏳ Phase 1/3: Extracting text & Vector Indexing..."
+            
+            staging = Path("data/_staging")
             staging.mkdir(parents=True, exist_ok=True)
-
             saved_paths = []
 
-            if paste_text_val:
-                fname = f"pasted_{int(time.time())}.txt"
-                dest = staging / fname
-                try:
-                    dest.write_text(paste_text_val, encoding="utf-8")
-                    saved_paths.append(str(dest))
-                except Exception:
-                    pass
+            if text:
+                p_path = staging / f"pasted_{int(time.time())}.txt"
+                p_path.write_text(text, encoding="utf-8")
+                saved_paths.append(str(p_path))
 
             for f in files or []:
-                src = getattr(f, "name", None) or f
-                dest = staging / Path(src).name
-                try:
-                    if str(src) != str(dest):
-                        shutil.copy(src, dest)
-                    saved_paths.append(str(dest))
-                except Exception:
-                    try:
-                        saved_paths.append(str(src))
-                    except Exception:
-                        pass
+                dest = staging / Path(f.name).name
+                shutil.copy(f.name, dest)
+                saved_paths.append(str(dest))
 
-            summary = upload_and_index_session(
-                saved_paths,
-                model_name=embed_model,
-                max_tokens=max_tokens,
-                overlap_sentences=overlap_sentences,
-            )
-            return summary
+            try:
+                # 1. Standard Vector Indexing
+                session_folder_str = upload_and_index_session(
+                    saved_paths, 
+                    model_name=emb_model_val, 
+                    max_tokens=tokens, 
+                    overlap_sentences=over
+                )
+                
+                session_path = Path(session_folder_str)
+                
+                # 2. Graph Initialization
+                gm = HierarchicalGraphManager(storage_path=session_path / "graph_data.pkl")
+                
+                # 3. Self-Build Logic
+                yield "⏳ Phase 2/3: Analyzing Semantic Clusters..."
+                gm.build_from_vectors(
+                    idx_path=session_path / "faiss.index", 
+                    meta_path=session_path / "meta.pkl", 
+                    threshold=0.82
+                )
+                
+                # 4. Hierarchy & Summaries
+                yield "⏳ Phase 3/3: Generating Global Summaries..."
+                def summarizer(prompt):
+                    return generate_answer(prompt, [""], backend=llm_backend, model_name=llm_model_val, use_hf_api=use_hf_api)
+                gm.build_hierarchy(llm_summarizer_callback=summarizer)
+                gm.save() # Persists everything to graph_data.pkl
+                
 
-        # -----------------------------
-        # Wire up events
-        # -----------------------------
+                yield f"✅ Success! Session {session_path.name} is fully indexed (Vector + Graph)."
+                
+            except Exception as e:
+                logging.exception("Ingestion failed")
+                yield f"❌ Error: {str(e)}"
+
+        # Link button to handler with ALL necessary inputs
         upload_btn.click(
             fn=handle_upload,
-            inputs=[uploader, paste_text, embed_model],
-            outputs=[upload_status],
+            inputs=[uploader, paste_text, emb_model, backend, llm_model, max_tokens, overlap],
+            outputs=[status_msg]
         )
 
-        ask_btn.click(
-            fn=answer,
-            inputs=[query_in, backend, model_name],
-            outputs=[out_answer, out_sources],
-        )
-
-        query_in.submit(
-            fn=answer,
-            inputs=[query_in, backend, model_name],
-            outputs=[out_answer, out_sources],
-        )
-
-    demo.launch(share=True)
+    demo.queue(default_concurrency_limit=1).launch(
+        show_api=False, 
+        max_file_size="50mb",
+        share=False # Set to True if you want a public link
+    )
 
 if __name__ == "__main__":
     main()

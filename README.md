@@ -9,68 +9,96 @@ python_version: '3.10'
 app_file: app.py
 pinned: false
 ---
+# 🏗️ Advanced RAG Architect 2026
 
-# Advance RAG Architect
+**Retrieval-Augmented Generation with Hierarchical Graph-Vector Intelligence.**
 
-This repository provides a minimal, runnable scaffold for a Retrieval-Augmented Generation (RAG) pipeline for general documents (PDFs, text, word, etc.).
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Gradio-UI](https://img.shields.io/badge/UI-Gradio-green.svg)](#-quick-start)
 
-Quick start
+The **Advanced RAG Architect** is a cutting-edge implementation of **GraphRAG**. Unlike standard RAG systems that rely solely on flat text snippets, this architect builds a **Hierarchical Knowledge Graph** from your data. It enables the model to reason across "communities" of information, providing both granular details and high-level thematic summaries.
 
-1. Create a Python environment and install dependencies:
+---
+
+## 🌟 Key Features
+
+* **Hybrid Retrieval Layer**: Merges semantic vector search (FAISS) with structured Knowledge Graph traversal.
+* **Hierarchical Community Summaries**: Uses the **Louvain Method** to cluster entities and generate global thematic reports via LLM.
+* **Smart Source Compression**: Cleanly formats references (e.g., `Pages: 1-5, 8`) to improve UI readability.
+* **Multi-Backend Support**: Native integration for **Hugging Face Inference API** and local **Ollama** instances.
+
+---
+
+## 🛠️ Architecture
+
+The system utilizes a dual-pathway indexing and retrieval strategy:
+
+
+
+### The GraphRAG Workflow:
+1.  **Ingestion**: Documents are parsed and split into semantic chunks.
+2.  **Indexing**: Chunks are embedded in a vector store, while entities/triples are extracted into a `NetworkX` graph.
+3.  **Hierarchical Clustering**: Entities are grouped into hierarchical "communities" representing different granularities of topics.
+4.  **Querying**: The system performs a hybrid lookup, combining specific local context with global community themes to generate a comprehensive answer.
+
+---
+
+## 🚀 Quick Start
+
+### 1. Installation
+Ensure you have Python 3.10+ installed.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate  # or .venv\\Scripts\\activate on Windows (PowerShell: .venv\\Scripts\\Activate.ps1)
+git clone [https://github.com/mahnoor-khalid9/advance-multidoc-rag.git](https://github.com/mahnoor-khalid9/advance-multidoc-rag.git)
+cd advance-multidoc-rag
 pip install -r requirements.txt
 ```
 
-2. Ingest documents (place files in `docs/` or `papers/`):
-
+### 2. Environment Setup
+Add your API keys to a .env file at the root of your project:
 ```bash
-python src/ingest.py --input-dir docs --output-dir data
+HF_TOKEN=your_hugging_face_token_here
 ```
 
-3. Query the vector store:
-
-```bash
-python src/query.py --index data/faiss.index --meta data/meta.pkl --query "Explain the main contribution"
-```
-
-4. Run the Gradio demo (optional):
+### 3. Launch
+To start the application, run the following command in your terminal:
 
 ```bash
 python app.py
 ```
 
-Notes on models and Ollama
 
-- Hugging Face: recommended encoder model for embeddings is `all-MiniLM-L6-v2` (already default). For generation use larger causal models such as `gpt2-xl` or an LLaMA-family HF repo model — check memory requirements.
-- Ollama: if you use Ollama locally you can switch the Gradio backend to `ollama` and set a model name available in your Ollama installation. Ensure the `ollama` CLI is installed and the model is pulled locally.
+## 📂 Project Structure
+<details> <summary><b>View Directory Map</b></summary>
 
-Windows tips
+├── app.py                # Main Gradio Interface & Ingestion Orchestrator
+├── requirements.txt      # Dependency list
+├── data/                 # Persistent storage (Vector DB & Graph PKL)
+└── src/
+    ├── embeddings.py     # FAISS & Semantic chunking logic
+    ├── graph_index.py    # Hierarchical clustering & Graph management
+    ├── context_retriever.py # Hybrid search implementation
+    ├── serve_utils.py    # Formatting & Logic utilities
+    └── llm.py            # API & Local model wrappers
 
-- Activate virtualenv in PowerShell:
 
-```powershell
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
+</details>
 
-- If `faiss-cpu` fails to install on Windows, consider using `pip install faiss-cpu --no-binary :all:` or use WSL/conda where FAISS packages are more stable.
+## 📈 Technical Details
+- Graph Engine: NetworkX
+- Community Detection: Louvain Method
+- Vector Engine: FAISS
+- Embeddings: nomic-embed-text-v1
+- Generation: Mistral-7B-Instruct-v0.2
 
-Troubleshooting
 
-- If generation fails with HF models due to GPU memory, set the environment variable `USE_GPU=0` (default) or `USE_GPU=1` to enable GPU. For CPU-only machines, keep `USE_GPU=0`.
-- For Ollama, ensure `ollama` is on PATH and the model name passed to the app matches a local Ollama model.
-- For Hugging Face Spaces / remote-hosted deployments, set `DEPLOYMENT_MODE=space` (or `USE_HF_INFERENCE=1`) and provide `HF_TOKEN` via Secrets to use the Hugging Face Inference API for generation.
+## 📜 License
+Distributed under the MIT License. See the LICENSE file for more information.
 
-Files
+## 💡 Tips for Your GitHub Repository
+Add a LICENSE file: GitHub can automatically generate an MIT License for you when you create the repository.
+Visual Documentation: I recommend adding a screenshot of your Gradio interface here. You can use ![App Screenshot](./assets/screenshot.png) to display it.
+Video Tutorial: The link below explains the core "GraphRAG" concept that makes your 2026 Architect version so powerful.
+Would you like me to help you generate the code for a specific LICENSE file or perhaps a CONTRIBUTING.md guide?
 
-- [src/ingest.py](src/ingest.py): PDF ingestion, chunking, embeddings, FAISS index build.
-- [src/query.py](src/query.py): Query CLI for the FAISS index.
-- [src/vectorstore.py](src/vectorstore.py): helper save/load utilities for FAISS and metadata.
-- [requirements.txt](requirements.txt): required Python packages.
-
-Notes
-
-- This scaffold uses `sentence-transformers` + `faiss-cpu` to avoid external APIs. For production, consider managed vector DBs and an LLM integration.

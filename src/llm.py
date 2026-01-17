@@ -3,8 +3,9 @@ import re
 import html
 import os
 import logging
+import time
 import torch
-from typing import List
+from typing import Optional, List, Dict
 from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
 from transformers.utils import logging as tf_logging
 from huggingface_hub import InferenceClient
@@ -137,34 +138,69 @@ def generate_with_ollama(model_name: str, prompt: str) -> str:
         return f"Ollama error: {e}"
 
 
-def generate_with_hf_api(model_name: str, prompt: str, max_new_tokens: int = 1024) -> str:
-    """Modern implementation using InferenceClient."""
+_CLIENT_INSTANCE: Optional[InferenceClient] = None
+
+def get_client() -> InferenceClient:
+    global _CLIENT_INSTANCE
+    if _CLIENT_INSTANCE is None:
+        token = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_HUB_TOKEN")
+        # In 2026, simply initializing the client will pick up local credentials 
+        # but passing it explicitly is safer for Spaces.
+        _CLIENT_INSTANCE = InferenceClient(token=token)
+    return _CLIENT_INSTANCE
+
+
+def generate_with_hf_api(
+    model_name: str, 
+    prompt: str, 
+    system_message: str = "You are a thoughtful assistant.",
+    max_tokens: int = 1024,
+    temperature: float = 0.7,
+    provider: Optional[str] = None
+) -> str:
+    """
+    HF API implementation with detailed logging for RAG tracking.
+    """
+    client = get_client()
+    full_model_id = f"{model_name}:{provider}" if provider else model_name
     
-    # 1. Check for Token
-    hf_token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_HUB_TOKEN")
-    if not hf_token:
-        return "HF_TOKEN/HUGGINGFACE_HUB_TOKEN is not set in environment."
+    # Log the request details
+    logging.info(f"🚀 HF API Request | Model: {full_model_id} | Max Tokens: {max_tokens}")
+    
+    messages = [
+        {"role": "system", "content": system_message},
+        {"role": "user", "content": prompt}
+    ]
 
-    # 2. Initialize the modern Client
-    # This replaces the old InferenceApi
-    client = InferenceClient(model=model_name, token=hf_token)
-
+    start_time = time.time()
+    
     try:
-        # 3. Generate text
-        # Parameters are now passed as direct keyword arguments, not a dict
-        response = client.text_generation(
-            prompt,
-            max_new_tokens=max_new_tokens,
-            temperature=0.7,
-            do_sample=True,
-            stop_sequences=["</s>"]
+        response = client.chat.completions.create(
+            model=full_model_id,
+            messages=messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            stream=False 
         )
         
-        # InferenceClient returns the string directly by default
-        return response.strip()
+        duration = time.time() - start_time
+        content = response.choices[0].message.content.strip()
+        
+        # Log successful response metrics
+        logging.info(f"✅ HF API Success | Latency: {duration:.2f}s | Response Len: {len(content)} chars")
+        
+        return content
 
     except Exception as e:
-        return f"HF Inference API error: {e}"
+        duration = time.time() - start_time
+        logging.error(f"❌ HF API Error after {duration:.2f}s: {str(e)}")
+        
+        # Handle specific error types if needed (e.g., rate limits)
+        if "429" in str(e):
+            return "HF API error: Rate limit exceeded. Please wait a moment."
+            
+        return f"HF API error: {str(e)}"
+    
 
 
 def generate_answer(
@@ -175,24 +211,48 @@ def generate_answer(
     use_hf_api: bool = False,
     max_new_tokens: int = 1024,
 ) -> str:
-
+    """
+    RAG Answer Generation with multi-backend support and performance logging.
+    """
+    start_time = time.time()
+    
+    # 1. Log the incoming request
+    num_contexts = len(contexts)
+    logging.info(f"🤖 Generating Answer | Question: '{question[:50]}...' | Backend: {backend} | API: {use_hf_api}")
+    
+    # 2. Build the prompt
     prompt = build_prompt(contexts, question)
+    logging.info(f"📝 Prompt Built | Context Chunks: {num_contexts} | Total Prompt Length: {len(prompt)} chars")
 
-    # If configured to use HF Inference API (e.g., Spaces deployment), prefer it
-    if use_hf_api:
-        return generate_with_hf_api(model_name, prompt, max_new_tokens=max_new_tokens)
-
-    if backend == "ollama":
-        response =  generate_with_ollama(model_name, prompt)
-    elif backend == "hf":
-        generator = HFGenerator(model_name=model_name)
-        response = generator.generate(
+    try:
+        # Route to HF API
+        if use_hf_api:
+            logging.info(f"🌐 Routing to Hugging Face API (Model: {model_name})")
+            response = generate_with_hf_api(model_name, prompt, max_tokens=max_new_tokens)
+        
+        # Route to Local Backends
+        elif backend == "ollama":
+            logging.info(f"🦙 Routing to Ollama (Model: {model_name})")
+            response = generate_with_ollama(model_name, prompt)
+            
+        elif backend == "hf":
+            logging.info(f"🏗️ Routing to Local HF Transformers (Model: {model_name})")
+            generator = HFGenerator(model_name=model_name)
+            response = generator.generate(
                 prompt,
                 max_new_tokens=max_new_tokens,
-                deterministic=True,  # IMPORTANT for RAG
+                deterministic=True,
             ) 
-    else:
-        response = f"Unsupported backend: {backend}"
+        else:
+            response = f"Unsupported backend: {backend}"
+            logging.warning(f"⚠️ {response}")
+
+    except Exception as e:
+        logging.error(f"❌ Generation Failed: {str(e)}")
+        response = f"Error during generation: {str(e)}"
+
+    # 3. Log Performance Metrics
+    duration = time.time() - start_time
+    logging.info(f"⏱️ Generation Complete | Time: {duration:.2f}s | Response Length: {len(response)} chars")
 
     return response
-

@@ -1,27 +1,47 @@
+
 import os
-from pypdf import PdfReader
-import requests
-from bs4 import BeautifulSoup
 import tempfile
-from pptx import Presentation
-import nltk
-nltk.download("punkt_tab")
+import logging
+import requests
+from bs4 import BeautifulSoup, SoupStrainer
 from nltk.tokenize import sent_tokenize
+from typing import List, Tuple, Dict, Optional
+from docx import Document
+from pptx import Presentation
+
+
+# Faster PDF Extraction
 try:
-    from docx import Document
-    _DOCX_AVAILABLE = True
-except Exception:
-    _DOCX_AVAILABLE = False
+    import fitz  # PyMuPDF
+    _MU_PDF_AVAILABLE = True
+except ImportError:
+    from pypdf import PdfReader
+    _MU_PDF_AVAILABLE = False
+
+# Persistent session for network requests
+session = requests.Session()
+session.headers.update({"User-Agent": "vantage-rag-reader/2.0"})
 
 def chunk_text_semantic(
     text: str,
-    max_tokens: int = 300,
+    max_tokens: int = 400,
     overlap_sentences: int = 2,
     tokenizer=None
-):
-    if not text:
+) -> List[str]:
+    """
+    Strictly chunks text based on sentence boundaries and token limits.
+    """
+    # FIX: Ensure 'text' is a single string even if a list/dict was passed
+    if isinstance(text, list):
+        # Join content if it's a list of page dicts or strings
+        text = " ".join([str(i.get("content", i)) if isinstance(i, dict) else str(i) for i in text])
+    elif not isinstance(text, str):
+        text = str(text) if text else ""
+
+    if not text.strip():
         return []
 
+    # Now nltk.sent_tokenize is guaranteed to receive a string
     sentences = sent_tokenize(text)
     chunks = []
     current_chunk = []
@@ -30,12 +50,16 @@ def chunk_text_semantic(
     for sent in sentences:
         token_count = len(tokenizer(sent)) if tokenizer else len(sent.split())
 
-        if current_tokens + token_count > max_tokens:
+        if current_tokens + token_count > max_tokens and current_chunk:
             chunks.append(" ".join(current_chunk))
-
-            # overlap by last N sentences
-            current_chunk = current_chunk[-overlap_sentences:]
-            current_tokens = sum(len(s.split()) for s in current_chunk)
+            
+            # Sliding window overlap
+            if overlap_sentences > 0:
+                current_chunk = current_chunk[-overlap_sentences:]
+                current_tokens = sum(len(s.split()) for s in current_chunk)
+            else:
+                current_chunk = []
+                current_tokens = 0
 
         current_chunk.append(sent)
         current_tokens += token_count
@@ -46,154 +70,91 @@ def chunk_text_semantic(
     return chunks
 
 
-
-def extract_pages_from_pdf(path: str):
-    """Return a list of (page_number, text) tuples for the given PDF file.
-
-    This preserves page boundaries so downstream indexing can attach page
-    metadata to each chunk for precise provenance and verification.
+def extract_pages_from_pdf(path: str) -> List[Tuple[int, str]]:
     """
-    reader = PdfReader(path)
+    Extracts text using PyMuPDF (fitz) if available, falling back to pypdf.
+    PyMuPDF is ~15x faster than pypdf.
+    """
     pages = []
-    for i, page in enumerate(reader.pages, start=1):
-        try:
-            text = page.extract_text() or ""
-        except Exception:
-            text = ""
-        pages.append((i, text))
+    if _MU_PDF_AVAILABLE:
+        with fitz.open(path) as doc:
+            for i, page in enumerate(doc, start=1):
+                pages.append((i, page.get_text().strip()))
+    else:
+        reader = PdfReader(path)
+        for i, page in enumerate(reader.pages, start=1):
+            pages.append((i, page.extract_text() or ""))
     return pages
 
+# 1. Word Extraction (.docx)
+def extract_text_from_docx(file_path: str) -> List[Dict]:
+    doc = Document(file_path)
+    pages = []
+    # Note: docx doesn't have native "pages", so we treat 
+    # every ~2000 characters as a virtual page for citation.
+    full_text = "\n".join([para.text for para in doc.paragraphs])
+    
+    # Virtual pagination
+    page_size = 2000
+    for i in range(0, len(full_text), page_size):
+        pages.append({
+            "page_num": (i // page_size) + 1,
+            "content": full_text[i:i + page_size]
+        })
+    return pages
 
-def extract_text_from_pdf(path: str) -> str:
-    # Backwards-compatible convenience that concatenates pages
-    pages = extract_pages_from_pdf(path)
-    parts = [t for (_, t) in pages if t]
-    return "\n\n".join(parts)
-
+# 2. PowerPoint Extraction (.pptx)
+def extract_text_from_pptx(file_path: str) -> List[Dict]:
+    prs = Presentation(file_path)
+    pages = []
+    for i, slide in enumerate(prs.slides):
+        slide_text = []
+        for shape in slide.shapes:
+            if hasattr(shape, "text"):
+                slide_text.append(shape.text)
+        pages.append({
+            "page_num": i + 1,
+            "content": "\n".join(slide_text)
+        })
+    return pages
 
 def fetch_and_extract(url: str) -> str:
-    """Fetch a URL. If it's a PDF, download and extract text. Otherwise try to
-    find a PDF link on the page or extract visible HTML text.
-    Returns extracted text or empty string on failure.
-    This function performs a few retry attempts for network requests and
-    cleans up temporary files used for PDF extraction.
     """
-    headers = {"User-Agent": "rag-reader/1.0"}
-
-    # simple retry loop for robustness
-    r = None
-    for attempt in range(3):
-        try:
-            r = requests.get(url, timeout=20, headers=headers, allow_redirects=True)
-            break
-        except Exception:
-            r = None
-    if r is None or r.status_code != 200:
+    Optimized URL fetching with partial HTML parsing.
+    """
+    try:
+        r = session.get(url, timeout=15, allow_redirects=True)
+        r.raise_for_status()
+    except Exception as e:
+        logging.error(f"Failed to fetch {url}: {e}")
         return ""
 
     content_type = r.headers.get("content-type", "").lower()
 
-    def _save_and_extract_pdf(content_bytes: bytes) -> str:
-        try:
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tf:
-                tf.write(content_bytes)
-                tmp_path = tf.name
-            text = extract_text_from_pdf(tmp_path)
-        except Exception:
-            text = ""
-        finally:
-            try:
-                os.remove(tmp_path)
-            except Exception:
-                pass
-        return text
-
-    # direct PDF by content-type or URL suffix
+    # If it's a PDF, extract immediately
     if "application/pdf" in content_type or url.lower().endswith(".pdf"):
-        return _save_and_extract_pdf(r.content)
+        return _extract_from_bytes(r.content, ".pdf")
 
-    # HTML: parse and try to locate a PDF link first
-    try:
-        soup = BeautifulSoup(r.text, "html.parser")
-    except Exception:
-        return ""
-
-    # find candidate PDF links (absolute-ize them)
-    pdf_candidates = []
-    for a in soup.find_all("a", href=True):
-        href = a["href"].strip()
-        if not href:
-            continue
-        full = requests.compat.urljoin(url, href)
-        if full.lower().endswith(".pdf"):
-            pdf_candidates.append((a.get_text(strip=True).lower(), full))
-
-    # prefer links whose anchor text contains 'pdf'
-    pdf_url = None
-    for txt, full in pdf_candidates:
-        if "pdf" in txt:
-            pdf_url = full
-            break
-    if not pdf_url and pdf_candidates:
-        pdf_url = pdf_candidates[0][1]
-
-    if pdf_url:
-        # fetch pdf with retries
-        rr = None
-        for attempt in range(3):
-            try:
-                rr = requests.get(pdf_url, timeout=20, headers=headers, allow_redirects=True)
-                break
-            except Exception:
-                rr = None
-        if rr is not None and rr.status_code == 200:
-            return _save_and_extract_pdf(rr.content)
-
-    # fallback: extract visible text from HTML while skipping scripts/styles
-    texts = []
-    blacklist = set(["style", "script", "head", "meta", "noscript"])
-    for elem in soup.find_all(text=True):
-        parent = getattr(elem, "parent", None)
-        if parent and parent.name and parent.name.lower() in blacklist:
-            continue
-        txt = elem.strip()
-        if not txt:
-            continue
-        # skip very short fragments (e.g., navigation tokens)
-        if len(txt) < 3:
-            continue
-        texts.append(txt)
-
-    return "\n\n".join(texts)
-
-
-def extract_text_from_pptx(path: str) -> str:
-    try:
-        prs = Presentation(path)
-    except Exception:
-        return ""
-    parts = []
-    for slide in prs.slides:
-        texts = []
-        for shape in slide.shapes:
-            if hasattr(shape, "text"):
-                t = shape.text
-                if t:
-                    texts.append(t)
-        if texts:
-            parts.append("\n".join(texts))
-    return "\n\n".join(parts)
-
-
-def extract_text_from_docx(path: str) -> str:
-    """Extract paragraphs from a .docx file. Returns plain text."""
-    if not _DOCX_AVAILABLE:
-        return ""
-    try:
-        doc = Document(path)
-    except Exception:
-        return ""
-    paragraphs = [p.text for p in doc.paragraphs if p.text and p.text.strip()]
-    return "\n\n".join(paragraphs)
-
+    # If it's HTML, use SoupStrainer to only parse the body (saves RAM/CPU)
+    only_body = SoupStrainer("body")
+    soup = BeautifulSoup(r.text, "lxml", parse_only=only_body)
     
+    # Remove junk before extracting text
+    for script in soup(["script", "style", "nav", "footer", "header"]):
+        script.decompose()
+
+    return soup.get_text(separator="\n\n", strip=True)
+
+def _extract_from_bytes(content: bytes, suffix: str) -> str:
+    """Helper to handle temporary files for bytes-based extraction."""
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tf:
+        tf.write(content)
+        tmp_path = tf.name
+    try:
+        if suffix == ".pdf":
+            pages = extract_pages_from_pdf(tmp_path)
+            return "\n\n".join(t for _, t in pages if t)
+        return ""
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
