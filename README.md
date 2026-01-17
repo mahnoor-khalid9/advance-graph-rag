@@ -1,5 +1,5 @@
 ---
-title:  🏗️ ContextMap: A Hybrid Graph-Vector RAG Architect
+title: ContextMap - A Hybrid Graph-Vector RAG Architect
 emoji: 📚
 colorFrom: blue
 colorTo: green
