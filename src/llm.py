@@ -8,13 +8,8 @@ from typing import List
 from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
 from transformers.utils import logging as tf_logging
 from huggingface_hub import InferenceClient
+tf_logging.set_verbosity_error()
 
-# Optional HF Inference API client
-try:
-    from huggingface_hub import InferenceApi
-    _HF_INFERENCE_AVAILABLE = True
-except Exception:
-    _HF_INFERENCE_AVAILABLE = False
 
 def build_prompt(contexts: List[str], question: str) -> str:
     def clean_text(t: str) -> str:
@@ -143,45 +138,33 @@ def generate_with_ollama(model_name: str, prompt: str) -> str:
 
 
 def generate_with_hf_api(model_name: str, prompt: str, max_new_tokens: int = 1024) -> str:
-    """Use Hugging Face Inference API for generation (fallback for Spaces deployments).
-
-    Requires `HF_TOKEN` in the environment and `huggingface-hub` installed.
-    """
-    if not _HF_INFERENCE_AVAILABLE:
-        return "HF Inference client not available. Install huggingface-hub."
-
+    """Modern implementation using InferenceClient."""
+    
+    # 1. Check for Token
     hf_token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_HUB_TOKEN")
     if not hf_token:
-        return "HF_TOKEN/HUGGINGFACE_HUB_TOKEN is not set in environment (required for HF Inference API)."
+        return "HF_TOKEN/HUGGINGFACE_HUB_TOKEN is not set in environment."
+
+    # 2. Initialize the modern Client
+    # This replaces the old InferenceApi
+    client = InferenceClient(model=model_name, token=hf_token)
 
     try:
-        client = InferenceApi(repo_id=model_name, token=os.environ.get("HF_TOKEN"))
-        # pass basic generation parameters; Inference API may vary per model
-        out = client(inputs=prompt, parameters={"max_new_tokens": max_new_tokens, "temperature": 0.0})
+        # 3. Generate text
+        # Parameters are now passed as direct keyword arguments, not a dict
+        response = client.text_generation(
+            prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=0.7,
+            do_sample=True,
+            stop_sequences=["</s>"]
+        )
+        
+        # InferenceClient returns the string directly by default
+        return response.strip()
 
-        # response formats differ; try to extract text
-        if isinstance(out, dict):
-            # sometimes returns {'generated_text': '...'}
-            if "generated_text" in out:
-                return out["generated_text"]
-            # sometimes returns {'error': '...'}
-            if "error" in out:
-                return f"HF API error: {out['error']}"
-            return str(out)
-        if isinstance(out, list):
-            # sometimes returns a list of dicts
-            first = out[0]
-            if isinstance(first, dict) and "generated_text" in first:
-                return first["generated_text"]
-            if isinstance(first, str):
-                return first
-            return str(out)
-        if isinstance(out, str):
-            return out
-        return str(out)
     except Exception as e:
         return f"HF Inference API error: {e}"
-
 
 
 def generate_answer(
