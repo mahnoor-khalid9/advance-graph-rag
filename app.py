@@ -23,7 +23,7 @@ def main():
         gr.Markdown("""
             <div style="text-align: center;">
 
-            # 🏗️ ContextMap: Research Partner
+            # 🏗️ ContextMap: A Hybrid Graph-Vector RAG Architect
             **Your Source-Grounded Research Partner.** *Inspired by NotebookLM, built for technical depth.*
 
             1. **Upload** your PDFs, PPTX, or Research Papers.
