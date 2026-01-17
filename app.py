@@ -21,13 +21,17 @@ def main():
 
     with gr.Blocks(title="Graph-Vector RAG Architect", theme=gr.themes.Soft()) as demo:
         gr.Markdown("""
-            # 🏗️ Hybrid Graph-Vector RAG Architect
+            <div style="text-align: center;">
+
+            # 🏗️ ContextMap: Research Partner
             **Your Source-Grounded Research Partner.** *Inspired by NotebookLM, built for technical depth.*
-            
+
             1. **Upload** your PDFs, PPTX, or Research Papers.
             2. **Index** to build a semantic Graph-Vector hierarchy.
             3. **Consult** with your documents to find hidden connections with page-level citations.
-           """)
+
+            </div>
+        """)
         
         
         # --- Sidebar / Settings ---
