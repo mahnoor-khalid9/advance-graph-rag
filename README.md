@@ -1,104 +1,173 @@
----
-title: Advance Multidoc Rag
-emoji: 📚
-colorFrom: blue
-colorTo: green
-sdk: gradio
-sdk_version: 4.44.1
-python_version: '3.10'
-app_file: app.py
-pinned: false
----
-# 🏗️ Advanced RAG Architect 2026
+# 🗺️ ContextMap
 
-**Retrieval-Augmented Generation with Hierarchical Graph-Vector Intelligence.**
-
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Gradio-UI](https://img.shields.io/badge/UI-Gradio-green.svg)](#-quick-start)
-
-The **Advanced RAG Architect** is a cutting-edge implementation of **GraphRAG**. Unlike standard RAG systems that rely solely on flat text snippets, this architect builds a **Hierarchical Knowledge Graph** from your data. It enables the model to reason across "communities" of information, providing both granular details and high-level thematic summaries.
+**Hierarchical Graph-Vector RAG**
+*An experimental research synthesis engine for mapping latent connections in large document corpora*
 
 ---
 
-## 🌟 Key Features
+## 📖 Overview
 
-* **Hybrid Retrieval Layer**: Merges semantic vector search (FAISS) with structured Knowledge Graph traversal.
-* **Hierarchical Community Summaries**: Uses the **Louvain Method** to cluster entities and generate global thematic reports via LLM.
-* **Smart Source Compression**: Cleanly formats references (e.g., `Pages: 1-5, 8`) to improve UI readability.
-* **Multi-Backend Support**: Native integration for **Hugging Face Inference API** and local **Ollama** instances.
+**ContextMap** is an experimental exploration of the *retrieval* side of Retrieval-Augmented Generation (RAG).
+While traditional RAG systems treat documents as flat chunks of text, ContextMap models a corpus as a **structured web of ideas**, enabling movement from fine-grained evidence to high-level thematic understanding.
 
----
+By combining **Hierarchical Chunking**, **Atomic Triplet Extraction**, and **Graph Community Detection**, ContextMap can answer questions ranging from:
 
-## 🛠️ Architecture
-
-The system utilizes a dual-pathway indexing and retrieval strategy:
-
-
-
-### The GraphRAG Workflow:
-1.  **Ingestion**: Documents are parsed and split into semantic chunks.
-2.  **Indexing**: Chunks are embedded in a vector store, while entities/triples are extracted into a `NetworkX` graph.
-3.  **Hierarchical Clustering**: Entities are grouped into hierarchical "communities" representing different granularities of topics.
-4.  **Querying**: The system performs a hybrid lookup, combining specific local context with global community themes to generate a comprehensive answer.
+* *“What does this sentence mean?”*
+  to
+* *“What are the dominant themes and conflicts across a thousand pages?”*
 
 ---
 
-## 🚀 Quick Start
+## 🧠 Core Idea
 
-### 1. Installation
-Ensure you have Python 3.10+ installed.
+> **Documents are not lists. They are graphs.**
+
+ContextMap builds a **hybrid Graph + Vector representation** of knowledge, allowing semantic retrieval and symbolic reasoning to work together.
+
+---
+
+## 🛠️ Under-the-Hood Mechanics
+
+### 1️⃣ Hierarchical Chunking & Ingestion
+
+Instead of naïve character-based splitting, ContextMap uses a **Parent–Child hierarchy**:
+
+* **Parent Chunks**
+  Large logical sections that preserve narrative and contextual coherence.
+
+* **Child Chunks**
+  Fine-grained text units indexed in FAISS for high-precision vector search.
+
+**Multi-format parsing support**:
+
+* PDF (page-aware)
+* PPTX (slide hierarchy preserved)
+* DOCX
+* TXT
+
+---
+
+### 2️⃣ Knowledge Graph & Triplet Extraction
+
+Raw prose is transformed into a **NetworkX knowledge graph**:
+
+* **Subject–Predicate–Object Triplets**
+  Example:
+  `Author A → challenges → Theory B`
+
+* **Semantic Proximity Edges**
+  If two nodes exceed a cosine similarity threshold (`> 0.82`) in the FAISS embedding space, a *semantic bridge* is created.
+
+This produces a graph that encodes both **explicit relationships** and **latent semantic structure**.
+
+---
+
+### 3️⃣ Community Detection (Louvain Method)
+
+To solve the *global context problem*, ContextMap applies **Louvain community detection**:
+
+* Graph nodes are clustered into **thematic communities**
+* Each community represents a coherent conceptual region of the corpus
+* An LLM synthesizes summaries at the cluster level
+
+This enables queries like:
+
+> *“What are the major tensions or schools of thought in this dataset?”*
+
+---
+
+## 🚀 Getting Started
+
+### 🔧 Requirements
+
+* Python **3.10+**
+* One of the following inference backends:
+
+  * **Ollama** (local, privacy-first)
+  * **Hugging Face Inference API** (cloud-based)
+
+---
+
+### 📦 Installation
 
 ```bash
-git clone [https://github.com/mahnoor-khalid9/advance-multidoc-rag.git](https://github.com/mahnoor-khalid9/advance-multidoc-rag.git)
-cd advance-multidoc-rag
+git clone https://github.com/mahnoor-khalid9/advance-graph-rag.git
+cd advance-graph-rag
 pip install -r requirements.txt
 ```
 
-### 2. Environment Setup
-Add your API keys to a .env file at the root of your project:
-```bash
-HF_TOKEN=your_hugging_face_token_here
+---
+
+### ⚙️ Backend Configuration
+
+ContextMap supports easy backend switching via configuration flags.
+
+```python
+# config.py
+BACKEND_TYPE = "ollama"   # Options: "HF_API", "OLLAMA"
+MODEL_NAME = "mistralai/Mistral-7B-Instruct-v0.2"
+EMBED_MODEL = "nomic-ai/nomic-embed-text-v1
 ```
 
-### 3. Launch
-To start the application, run the following command in your terminal:
+This allows you to trade off **speed**, **privacy**, and **hardware constraints** with minimal friction.
 
-```bash
-python app.py
-```
+---
 
+## 🔍 The “Learning Lab” Log
+
+This project surfaced several non-obvious engineering challenges:
+
+### 🧩 Metadata Desynchronization
+
+A critical bug emerged where FAISS vectors and Pickle-based metadata drifted out of sync due to stacked binary objects.
+
+**Solution**:
+Implemented a **recursive stream loader**, ensuring every retrieved vector maps back to the correct document and page number.
+
+---
+
+### 📐 Similarity Thresholding
+
+Extensive experimentation revealed:
+
+* **Cosine similarity < 0.75** → Graph too sparse
+* **Cosine similarity > 0.90** → Graph too noisy
+
+✅ **Optimal balance at `0.82`**, preserving meaningful semantic bridges without over-connecting unrelated concepts.
+
+---
 
 ## 📂 Project Structure
-<details> <summary><b>View Directory Map</b></summary>
 
-├── app.py                # Main Gradio Interface & Ingestion Orchestrator
-├── requirements.txt      # Dependency list
-├── data/                 # Persistent storage (Vector DB & Graph PKL)
-└── src/
-    ├── embeddings.py     # FAISS & Semantic chunking logic
-    ├── graph_index.py    # Hierarchical clustering & Graph management
-    ├── context_retriever.py # Hybrid search implementation
-    ├── serve_utils.py    # Formatting & Logic utilities
-    └── llm.py            # API & Local model wrappers
+```text
+advance-multidoc-rag
+├── app.py                   # Main Gradio Interface & Ingestion Orchestrator
+├── requirements.txt         # Dependency list
+├── src/
+│   ├── __init__.py          # Package initialization
+│   ├── file_handler.py      # Multi-format parsing (PDF, PPTX, DOCX)
+│   ├── embeddings.py        # Core FAISS & Vector logic
+│   ├── embeddings_utils.py  # Utility functions for vector processing
+│   ├── graph_index.py       # Knowledge Graph & Triplet Extraction logic
+│   ├── context_retriever.py # Hybrid Graph-Vector search implementation
+│   ├── llm.py               # Backend wrappers (Hugging Face / Ollama)
+│   ├── infer.py             # Reasoning & Answer synthesis logic
+│   └── serve_utils.py       # Citation formatting & UI helper functions
+└── data/                    # Local storage for Vector DB & Graph PKLs
+```
 
-
-</details>
-
-## 📈 Technical Details
-- Graph Engine: NetworkX
-- Community Detection: Louvain Method
-- Vector Engine: FAISS
-- Embeddings: nomic-embed-text-v1
-- Generation: Mistral-7B-Instruct-v0.2
-
+---
 
 ## 📜 License
-Distributed under the MIT License. See the LICENSE file for more information.
 
-## 💡 Tips for Your GitHub Repository
-Add a LICENSE file: GitHub can automatically generate an MIT License for you when you create the repository.
-Visual Documentation: I recommend adding a screenshot of your Gradio interface here. You can use ![App Screenshot](./assets/screenshot.png) to display it.
-Video Tutorial: The link below explains the core "GraphRAG" concept that makes your 2026 Architect version so powerful.
-Would you like me to help you generate the code for a specific LICENSE file or perhaps a CONTRIBUTING.md guide?
+Distributed under the **MIT License**.
 
+---
+
+## 🙏 Credits
+
+Built as an experimental research project to deeply understand the **lower-level mechanics of Hierarchical Graph-Vector Intelligence** and the retrieval foundations of next-generation RAG systems.
+
+---
+
+*ContextMap is not just about finding answers — it’s about understanding how ideas connect.*
